@@ -5,3 +5,8 @@ __pycache__/
 .env
 data/*.csv
 models/
+!data/livraisons.csv
+!models/
+models/*
+!models/model.joblib
+!models/model_info.json

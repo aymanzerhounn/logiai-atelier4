@@ -82,3 +82,47 @@ const reponse = await fetch(API_URL, {
 ## 6. Lien de la pull request
 
 https://github.com/aymanzerhounn/logiai-atelier4/pull/1
+
+## Atelier 5 : conteneuriser et déployer LogiAI
+
+**Branche :** `atelier5-docker`
+
+### 1. Premier constat
+
+Avant Docker, le lancement dépend de Python/venv, des dépendances installées, des deux clés du `.env`, du modèle entraîné et de deux serveurs lancés séparément. Un camarade doit pouvoir cloner le dépôt, créer son `.env`, puis lancer `docker compose up -d --build`; l'image fixe Python et les dépendances, et Compose coordonne API et site.
+
+### 2. Docker et Nginx
+
+- `Dockerfile` construit l'API sur `python:3.11-slim`; les dépendances sont installées avant le code pour profiter du cache.
+- `web/Dockerfile` sert `web/index.html` via Nginx.
+- `nginx/default.conf` sert la page et transmet `/api/v1/predict` à `api:8000/v1/predict`, en conservant `X-API-Key`.
+- `docker-compose.yml` publie `8080:80` et `8001:8000`, transmet `.env` à l'API à l'exécution, monte `data/` et `models/`, et attend que son healthcheck `/health` réussisse avant de démarrer le site.
+- `.dockerignore` exclut notamment `.env`, `.git`, les environnements Python, les tests et la documentation. Les artefacts de modèle/données restent disponibles pour un build depuis un clone.
+
+### 3. Activité 1 : expériences sur le conteneur API seul
+
+| Expérience | Résultat attendu | Résultat observé |
+|---|---|---|
+| Sans `--env-file .env` | `/health` indique `auth_configured: false`; une prédiction avec la clé habituelle reçoit 401. `.env` sur l'hôte n'est pas automatiquement transmis au conteneur. | Non exécutée : le moteur Docker Desktop n'était pas démarré dans l'environnement de travail. |
+| Sans publication `-p 8001:8000` | Le conteneur peut être actif mais `localhost:8001` ne peut pas le joindre; `EXPOSE` ne publie pas le port. | Non exécutée : le moteur Docker Desktop n'était pas démarré. |
+| Uvicorn sur `127.0.0.1` dans le conteneur | Le port publié ne suffit pas; Uvicorn n'écoute que sur l'interface loopback du conteneur. | Non exécutée : le moteur Docker Desktop n'était pas démarré. |
+
+### 4. Compose et requêtes
+
+Codes attendus via Nginx : `/api/health` sans authentification → 200; `/api/v1/predict` sans clé → 401; avec une fausse clé → 401; avec `LOGIAI_API_KEY` valide et un corps valide → 200. Le navigateur envoie la requête vers la même origine (`localhost:8080`) et le chemin relatif `/api/v1/predict`; aucune prérequête CORS n'est nécessaire.
+
+`docker compose config --quiet` a réussi. Le build/up, les requêtes de bout en bout, l'arrêt de l'API et les observations `docker stats` n'ont pas pu être exécutés car Docker Desktop/Linux engine est indisponible. Une fois le moteur lancé, utilisez les commandes README pour relever ces observations avant de remettre le compte rendu.
+
+Si l'API est arrêtée, Nginx renvoie une erreur de passerelle (502) et le client affiche son message serveur injoignable ou CORS. `docker compose start api` la relance. Le montage `./models:/app/models` reflète immédiatement un nouveau modèle du disque dans le conteneur; une modification de code Python exige en revanche de reconstruire l'image.
+
+### 5. Questions de compréhension
+
+1. **Différence entre image et conteneur ?** L'image est le modèle immuable contenant l'application et ses dépendances; le conteneur est un processus isolé démarré à partir de cette image.
+2. **Pourquoi la page appelle `/api/v1/predict` et non `api:8000` ?** Le navigateur résout le chemin sur son origine publique; `api` n'est un nom DNS connu que sur le réseau interne Compose.
+3. **Pourquoi `depends_on` seul ne suffit-il pas ?** Il impose un ordre de démarrage, pas la disponibilité applicative. `condition: service_healthy` attend le succès du healthcheck.
+4. **Que font les volumes de modèle ?** Ils relient les fichiers de l'hôte au chemin du conteneur et permettent de voir un modèle réentraîné sans rebuild; un changement du code copié dans l'image nécessite un rebuild.
+5. **Pourquoi exclure `.env` du build ?** Le contexte peut être transmis au moteur et enregistré dans des couches d'image; les clés sont fournies à l'exécution par `env_file`, jamais copiées.
+
+### 6. Pull request
+
+À créer après le push de la branche `atelier5-docker`; les commandes sont données à l'utilisateur à la fin de la session.
